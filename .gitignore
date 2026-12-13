@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Builds
+dist/
+.next/
+out/
+*.tsbuildinfo
+coverage/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Local data
+.workspaces/
+.artifacts/
+infrastructure/backups/*
+!infrastructure/backups/.gitkeep
+
+# Generated
+packages/database/src/generated/
+packages/database/prisma/generated/
+
+# Logs / OS
+*.log
+.DS_Store
+
+# Turbo
+.turbo/

@@ -1,0 +1,24 @@
+{
+  "name": "@aiwm/site-sync",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aiwm/database": "workspace:*",
+    "@aiwm/remote-connectors": "workspace:*",
+    "@aiwm/security": "workspace:*",
+    "ignore": "^7.0.17",
+    "simple-git": "^4.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}

@@ -1,0 +1,629 @@
+// AI Website Manager database schema.
+// Module ownership is documented in /home/codespace/.opencode/plan/modules/.
+// M0 baseline: platform settings. M1: auth, tenancy, RBAC.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+  INVITED
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum WebsiteType {
+  GENERAL
+  WORDPRESS
+  BLOG_NEWS
+  ECOMMERCE
+  PRODUCT_PRICE_LIBRARY
+  STATIC
+  CUSTOM
+}
+
+enum WebsiteStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum WebsiteRole {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum ConnectionProtocol {
+  SFTP
+  FTPS
+}
+
+enum ConnectionStatus {
+  UNTESTED
+  OK
+  FAILED
+  DISABLED
+}
+
+enum WorkspaceStatus {
+  PENDING
+  READY
+  LOCKED
+  ERROR
+  ARCHIVED
+}
+
+enum SyncDirection {
+  REMOTE_TO_LOCAL
+  LOCAL_TO_REMOTE
+}
+
+enum SyncStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum FileSyncStatus {
+  NEW
+  MODIFIED
+  DELETED
+  UNCHANGED
+  CONFLICT
+  SKIPPED
+  DOWNLOADED
+  ERROR
+}
+
+enum SyncResolution {
+  KEEP_LOCAL
+  KEEP_REMOTE
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("system_settings")
+}
+
+model Tenant {
+  id        String       @id @default(uuid()) @db.Uuid
+  name      String
+  status    TenantStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  memberships UserMembership[]
+  roles       Role[]
+  websites    Website[]
+  secrets     Secret[]
+  schedules   AutomationSchedule[]
+  taskRuns    TaskRun[]
+
+  @@map("tenants")
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  status       UserStatus @default(ACTIVE)
+  tokenVersion Int        @default(0) @map("token_version")
+  lastLoginAt  DateTime?  @map("last_login_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  memberships UserMembership[]
+  sessions    AuthSession[]
+  websiteMembers WebsiteMember[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String?  @map("tenant_id") @db.Uuid
+  name        String
+  permissions String[]
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberships UserMembership[]
+
+  @@unique([tenantId, name])
+  @@map("roles")
+}
+
+model UserMembership {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, tenantId])
+  @@index([tenantId])
+  @@map("user_memberships")
+}
+
+model AuthSession {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  refreshTokenHash    String    @unique @map("refresh_token_hash")
+  familyId            String    @map("family_id") @db.Uuid
+  familyCreatedAt     DateTime  @map("family_created_at")
+  activeTenantId      String?   @map("active_tenant_id") @db.Uuid
+  userAgent           String?   @map("user_agent")
+  ip                  String?
+  expiresAt           DateTime  @map("expires_at")
+  revokedAt           DateTime? @map("revoked_at")
+  replacedBySessionId String?   @map("replaced_by_session_id") @db.Uuid
+  lastUsedAt          DateTime? @map("last_used_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("auth_sessions")
+}
+
+model Website {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @map("tenant_id") @db.Uuid
+  name          String
+  domain        String
+  websiteType   WebsiteType   @default(GENERAL) @map("website_type")
+  framework     String?
+  status        WebsiteStatus @default(DRAFT)
+  defaultBranch String        @default("main") @map("default_branch")
+  workspacePath String?       @map("workspace_path")
+  deletedAt     DateTime?     @map("deleted_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  settings WebsiteSettings?
+  members  WebsiteMember[]
+  connection WebsiteConnection?
+  workspace  Workspace?
+  repository GitRepository?
+  snapshots  SyncSnapshot[]
+  syncRuns   SyncRun[]
+  schedules  AutomationSchedule[]
+  taskRuns   TaskRun[]
+
+  @@unique([tenantId, domain])
+  @@index([tenantId])
+  @@map("websites")
+}
+
+model WebsiteSettings {
+  id                    String   @id @default(uuid()) @db.Uuid
+  websiteId             String   @unique @map("website_id") @db.Uuid
+  timezone              String   @default("Asia/Dhaka")
+  preferredLanguage     String   @default("en") @map("preferred_language")
+  defaultModelProfileId String?  @map("default_model_profile_id") @db.Uuid
+  automationPolicy      Json     @default("{}") @map("automation_policy")
+  deploymentPolicy      Json     @default("{}") @map("deployment_policy")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@map("website_settings")
+}
+
+model WebsiteMember {
+  id        String      @id @default(uuid()) @db.Uuid
+  websiteId String      @map("website_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      WebsiteRole @default(VIEWER)
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([websiteId, userId])
+  @@index([userId])
+  @@map("website_members")
+}
+
+model Secret {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  kind       String
+  ciphertext Bytes
+  iv         Bytes
+  authTag    Bytes    @map("auth_tag")
+  keyVersion Int      @map("key_version")
+  createdAt  DateTime @default(now()) @map("created_at")
+  rotatedAt  DateTime? @map("rotated_at")
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  connection WebsiteConnection?
+
+  @@index([tenantId])
+  @@map("secrets")
+}
+
+model WebsiteConnection {
+  id                  String           @id @default(uuid()) @db.Uuid
+  websiteId           String           @unique @map("website_id") @db.Uuid
+  label               String?
+  protocol            ConnectionProtocol
+  hostname            String
+  port                Int
+  username            String
+  secretReference     String           @unique @map("secret_reference") @db.Uuid
+  remoteRootPath      String           @map("remote_root_path")
+  hostKeyFingerprint  String?          @map("host_key_fingerprint")
+  connectionStatus    ConnectionStatus @default(UNTESTED) @map("connection_status")
+  lastVerifiedAt      DateTime?        @map("last_verified_at")
+  lastError           String?          @map("last_error")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  secret  Secret  @relation(fields: [secretReference], references: [id])
+
+  @@map("website_connections")
+}
+
+model Workspace {
+  id             String          @id @default(uuid()) @db.Uuid
+  websiteId      String          @unique @map("website_id") @db.Uuid
+  localPath      String          @map("local_path")
+  repositoryId   String?         @unique @map("repository_id") @db.Uuid
+  status         WorkspaceStatus @default(PENDING)
+  diskUsageBytes BigInt          @default(0) @map("disk_usage_bytes")
+  lastUsedAt     DateTime?       @map("last_used_at")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  website    Website        @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  repository GitRepository? @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
+
+  @@map("workspaces")
+}
+
+model GitRepository {
+  id               String   @id @default(uuid()) @db.Uuid
+  websiteId        String   @unique @map("website_id") @db.Uuid
+  repositoryPath   String   @map("repository_path")
+  currentBranch    String   @default("main") @map("current_branch")
+  lastCommitHash   String?  @map("last_commit_hash")
+  remoteSnapshotId String?  @map("remote_snapshot_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  website   Website      @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  workspace Workspace?
+  commits   GitCommit[]
+
+  @@map("git_repositories")
+}
+
+model GitCommit {
+  id           String   @id @default(uuid()) @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  commitHash   String   @map("commit_hash")
+  branch       String
+  message      String
+  taskRunId    String?  @map("task_run_id") @db.Uuid
+  filesChanged Int      @map("files_changed")
+  insertions   Int
+  deletions    Int
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  repository GitRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId, createdAt])
+  @@map("git_commits")
+}
+
+model SyncSnapshot {
+  id            String        @id @default(uuid()) @db.Uuid
+  websiteId     String        @map("website_id") @db.Uuid
+  snapshotHash  String        @map("snapshot_hash")
+  syncDirection SyncDirection @map("sync_direction")
+  totalFiles    Int           @default(0) @map("total_files")
+  changedFiles  Int           @default(0) @map("changed_files")
+  deletedFiles  Int           @default(0) @map("deleted_files")
+  syncStatus    SyncStatus    @default(PENDING) @map("sync_status")
+  error         Json?
+  createdAt     DateTime      @default(now()) @map("created_at")
+  completedAt   DateTime?     @map("completed_at")
+
+  website Website          @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  files   SyncFileRecord[]
+  runs    SyncRun[]
+
+  @@index([websiteId, createdAt])
+  @@map("sync_snapshots")
+}
+
+model SyncFileRecord {
+  id               String         @id @default(uuid()) @db.Uuid
+  snapshotId       String         @map("snapshot_id") @db.Uuid
+  relativePath     String         @map("relative_path")
+  remoteChecksum   String?        @map("remote_checksum")
+  localChecksum    String?        @map("local_checksum")
+  remoteModifiedAt DateTime?      @map("remote_modified_at")
+  remoteSize       BigInt?        @map("remote_size")
+  syncStatus       FileSyncStatus @map("sync_status")
+  resolution       SyncResolution? @map("resolution")
+  error            String?
+
+  snapshot SyncSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, relativePath])
+  @@map("sync_file_records")
+}
+
+model SyncRun {
+  id         String        @id @default(uuid()) @db.Uuid
+  websiteId  String        @map("website_id") @db.Uuid
+  snapshotId String?       @map("snapshot_id") @db.Uuid
+  taskRunId  String?       @map("task_run_id") @db.Uuid
+  direction  SyncDirection
+  mode       String
+  status     SyncStatus
+  startedAt  DateTime      @default(now()) @map("started_at")
+  finishedAt DateTime?     @map("finished_at")
+  stats      Json?
+  error      Json?
+
+  website  Website       @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  snapshot SyncSnapshot? @relation(fields: [snapshotId], references: [id], onDelete: SetNull)
+  taskRun  TaskRun?      @relation(fields: [taskRunId], references: [id], onDelete: SetNull)
+
+  @@index([websiteId, startedAt])
+  @@index([snapshotId])
+  @@index([taskRunId])
+  @@map("sync_runs")
+}
+
+enum TaskCategory {
+  SYNC
+  SEO_AUDIT
+  UI_AUDIT
+  ANALYTICS
+  RESEARCH
+  PRICE_MONITORING
+  CODE_CHANGE
+  QA_REVIEW
+  DEPLOYMENT
+  CUSTOM
+}
+
+enum TaskRunStatus {
+  PENDING
+  QUEUED
+  RUNNING
+  WAITING_APPROVAL
+  SUCCEEDED
+  FAILED
+  TIMED_OUT
+  CANCELLED
+  REJECTED
+}
+
+enum TaskTriggerType {
+  MANUAL
+  SCHEDULE
+  EVENT
+  RETRY
+}
+
+enum ScheduleType {
+  ONE_TIME
+  DAILY
+  WEEKLY
+  MONTHLY
+  CRON
+  MANUAL
+  EVENT
+}
+
+enum TaskEventLevel {
+  DEBUG
+  INFO
+  WARN
+  ERROR
+}
+
+enum FindingSeverity {
+  INFO
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum FindingStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+  IGNORED
+  FALSE_POSITIVE
+}
+
+enum FindingDetectionMethod {
+  DETERMINISTIC
+  AI_ASSISTED
+}
+
+model TaskTemplate {
+  id                     String   @id @default(uuid()) @db.Uuid
+  name                   String
+  slug                   String   @unique
+  taskCategory           TaskCategory @map("task_category")
+  description            String
+  defaultAgentProfileId  String?  @map("default_agent_profile_id") @db.Uuid
+  defaultPermissions     Json     @default("{}") @map("default_permissions")
+  defaultExecutionPolicy Json     @default("{}") @map("default_execution_policy")
+  requiredCapabilities   String[] @map("required_capabilities")
+  enabled                Boolean  @default(true)
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  schedules AutomationSchedule[]
+  runs      TaskRun[]
+
+  @@map("task_templates")
+}
+
+model AutomationSchedule {
+  id              String       @id @default(uuid()) @db.Uuid
+  tenantId        String       @map("tenant_id") @db.Uuid
+  websiteId       String       @map("website_id") @db.Uuid
+  taskTemplateId  String?      @map("task_template_id") @db.Uuid
+  name            String
+  scheduleType    ScheduleType @map("schedule_type")
+  cronExpression  String?      @map("cron_expression")
+  runAt           DateTime?    @map("run_at")
+  timezone        String       @default("Asia/Dhaka")
+  customPrompt    String?      @map("custom_prompt")
+  executionPolicy Json         @default("{}") @map("execution_policy")
+  retryPolicy     Json         @default("{}") @map("retry_policy")
+  enabled         Boolean      @default(true)
+  pausedReason    String?      @map("paused_reason")
+  nextRunAt       DateTime?    @map("next_run_at")
+  lastRunAt       DateTime?    @map("last_run_at")
+  createdBy       String?      @map("created_by") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  website      Website       @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  taskTemplate TaskTemplate? @relation(fields: [taskTemplateId], references: [id], onDelete: SetNull)
+  runs         TaskRun[]
+
+  @@index([enabled, nextRunAt])
+  @@index([websiteId])
+  @@index([taskTemplateId])
+  @@index([tenantId, createdAt])
+  @@map("automation_schedules")
+}
+
+model TaskRun {
+  id               String          @id @default(uuid()) @db.Uuid
+  tenantId         String          @map("tenant_id") @db.Uuid
+  websiteId        String          @map("website_id") @db.Uuid
+  scheduleId       String?         @map("schedule_id") @db.Uuid
+  taskTemplateId   String?         @map("task_template_id") @db.Uuid
+  taskType         TaskCategory    @map("task_type")
+  triggerType      TaskTriggerType @map("trigger_type")
+  executionStatus  TaskRunStatus   @default(PENDING) @map("execution_status")
+  idempotencyKey   String          @unique @map("idempotency_key")
+  scheduledFor     DateTime?       @map("scheduled_for")
+  startedAt        DateTime?       @map("started_at")
+  completedAt      DateTime?       @map("completed_at")
+  durationMs       Int?            @map("duration_ms")
+  inputSnapshot    Json            @map("input_snapshot")
+  normalizedSpec   Json?           @map("normalized_spec")
+  resultSummary    Json?           @map("result_summary")
+  error            Json?
+  cancelRequestedAt DateTime?      @map("cancel_requested_at")
+  createdBy        String?         @map("created_by") @db.Uuid
+  attempt          Int             @default(1)
+  parentRunId      String?         @map("parent_run_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  website      Website            @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+  schedule     AutomationSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  taskTemplate TaskTemplate?      @relation(fields: [taskTemplateId], references: [id], onDelete: SetNull)
+  events       TaskRunEvent[]
+  findings     TaskFinding[]
+  artifacts    TaskArtifact[]
+  syncRuns     SyncRun[]
+
+  @@unique([scheduleId, scheduledFor])
+  @@index([websiteId, createdAt])
+  @@index([tenantId, executionStatus])
+  @@index([taskTemplateId])
+  @@map("task_runs")
+}
+
+model TaskRunEvent {
+  id        BigInt         @id @default(autoincrement())
+  taskRunId String         @map("task_run_id") @db.Uuid
+  seq       Int
+  level     TaskEventLevel @default(INFO)
+  eventType String         @map("event_type")
+  message   String
+  payload   Json?
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  taskRun TaskRun @relation(fields: [taskRunId], references: [id], onDelete: Cascade)
+
+  @@unique([taskRunId, seq])
+  @@index([taskRunId, seq])
+  @@map("task_run_events")
+}
+
+model TaskFinding {
+  id                String                 @id @default(uuid()) @db.Uuid
+  taskRunId         String                 @map("task_run_id") @db.Uuid
+  severity          FindingSeverity
+  findingType       String                 @map("finding_type")
+  pageUrl           String?                @map("page_url")
+  title             String
+  description       String
+  evidenceReference Json?                  @map("evidence_reference")
+  detectionMethod   FindingDetectionMethod @default(DETERMINISTIC) @map("detection_method")
+  suggestedAction   String?                @map("suggested_action")
+  status            FindingStatus          @default(OPEN)
+  occurrenceCount   Int                    @default(1) @map("occurrence_count")
+  lastSeenRunId     String?                @map("last_seen_run_id") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
+
+  taskRun TaskRun @relation(fields: [taskRunId], references: [id], onDelete: Cascade)
+
+  @@index([taskRunId])
+  @@map("task_findings")
+}
+
+model TaskArtifact {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskRunId String   @map("task_run_id") @db.Uuid
+  kind      String
+  path      String
+  mime      String
+  sizeBytes BigInt   @map("size_bytes")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  taskRun TaskRun @relation(fields: [taskRunId], references: [id], onDelete: Cascade)
+
+  @@index([taskRunId])
+  @@map("task_artifacts")
+}

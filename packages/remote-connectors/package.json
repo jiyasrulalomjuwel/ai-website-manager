@@ -1,0 +1,22 @@
+{
+  "name": "@aiwm/remote-connectors",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "basic-ftp": "^6.2.6",
+    "ssh2-sftp-client": "^13.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ssh2-sftp-client": "^9.0.6"
+  },
+  "type": "module"
+}

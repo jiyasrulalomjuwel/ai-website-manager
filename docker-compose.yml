@@ -1,0 +1,52 @@
+name: ai-website-manager
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: aiwm-postgres
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: ai_website_manager
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d ai_website_manager"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    container_name: aiwm-redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit
+    container_name: aiwm-mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+  # Local SFTP server for development and manual connector testing.
+  # Login: deploy / deploy, root: /home/deploy/upload, port 2223.
+  sftp:
+    image: atmoz/sftp
+    container_name: aiwm-sftp
+    ports:
+      - "127.0.0.1:2223:22"
+    command: deploy:deploy:1001:1001:upload
+
+volumes:
+  pgdata:
+  redisdata:

@@ -1,0 +1,21 @@
+{
+  "name": "@aiwm/opencode-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@aiwm/agent-profiles": "workspace:*",
+    "@opencode/sdk": "2.5.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  }
+}
